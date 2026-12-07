@@ -1,0 +1,93 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Distribution
+dist/
+build/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_ed25519*
+
+# Local data
+*.db
+*.sqlite
+*.sqlite3
+*.log
+*.har
+backups/
+captures/
+secrets/
+
+# IDE
+.vscode/
+.idea/
+
+# System
+.DS_Store
+Thumbs.db
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_ed25519*
+.aws/
+*.sqlite
+*.sqlite3
+*.db
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Local evidence and backups
+data/scans/
+backups/
+*.tar.gz
+*.har
+
+# Local environment
+.DS_Store
+.codex/
+.agents/
+.history/
+
+# Generated distribution artifacts
+/dist/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs
+*.log
+
+/.odysafe-download.*/

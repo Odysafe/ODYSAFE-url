@@ -1,0 +1,118 @@
+#!/bin/sh
+set -eu
+prepare_only=0
+offline=0
+remove_archive=0
+image_archive=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --remove-image-archive) remove_archive=1;;
+        --offline) offline=1;;
+        --build|--build-only)
+            printf '%s\n' 'Use start-latest.dh to build from source. start.dh uses validated release images.' >&2
+            exit 2;;
+        --prepare-only) prepare_only=1;;
+        --load-images)
+            [ "$#" -ge 2 ] || { printf '%s\n' '--load-images requires an images.tar file.' >&2; exit 2; }
+            image_archive=$2
+            case "$image_archive" in /*) ;; *) image_archive="$(pwd)/$image_archive";; esac
+            shift;;
+        --help|-h)
+            printf '%s\n' 'Usage: sh start.dh [--offline] [--remove-image-archive] [--prepare-only] [--load-images FILE]' \
+              'Use installed or bundled images, or download the validated release if needed.' \
+              '--remove-image-archive Remove an imported image archive after successful preparation/start.' \
+              '--offline         Never build or download dependencies; use existing or bundled images.' \
+              '--prepare-only    Prepare images without starting services (also use before restoring).' \
+              '--load-images FILE Verify and import an offline images.tar with its adjacent .sha256 file.'
+            exit 0;;
+        *) printf '%s\n' "Unknown option: $1. Run sh start.dh --help." >&2; exit 2;;
+    esac
+    shift
+done
+cd -- "$(dirname -- "$0")/application"
+. ./common.sh
+require_docker
+require_supported_host
+initialize_local_configuration
+select_release_images
+required_images=$(compose config --images | sort -u)
+if [ -z "$image_archive" ]; then
+    for image in $required_images; do
+        if ! image_available "$image"; then
+            if [ -f ../images.tar ]; then
+                image_archive="$(pwd)/../images.tar"
+            elif [ "$offline" -eq 0 ] && [ ! -f ../images.ids ]; then
+                command -v curl >/dev/null && command -v unzip >/dev/null || {
+                    printf '%s\n' 'Install curl and unzip to download the release, or use the extracted offline ZIP.' >&2
+                    exit 1
+                }
+                release_asset=odysafe-url-1.0.0-linux-amd64.zip
+                release_url=https://github.com/Odysafe/ODYSAFE-url/releases/download/v1.0.0
+                download_dir=$(mktemp -d "${TMPDIR:-..}/.odysafe-download.XXXXXX")
+                trap 'rm -r -- "$download_dir"' EXIT
+                trap 'exit 1' HUP INT TERM
+                printf '%s\n' "Downloading the validated release: $release_asset"
+                for file in "$release_asset" "$release_asset.sha256"; do
+                    if ! curl --disable --proto '=https' --proto-redir '=https' --fail --silent --show-error \
+                        --location "$release_url/$file" --output "$download_dir/$file"; then
+                        printf '%s\n' 'The validated release could not be downloaded. Use its offline ZIP when available.' >&2
+                        exit 1
+                    fi
+                done
+                (
+                    cd "$download_dir"
+                    expected=$(awk -v asset="$release_asset" '
+                        NF == 2 && $2 == asset && length($1) == 64 && $1 ~ /^[[:xdigit:]]+$/ {print $1}
+                    ' "$release_asset.sha256")
+                    [ "${#expected}" -eq 64 ] || {
+                        printf '%s\n' 'Invalid release checksum file.' >&2
+                        exit 1
+                    }
+                    printf '%s  %s\n' "$expected" "$release_asset" | sha256sum -c -
+                    for file in images.tar images.tar.sha256 images.ids; do
+                        unzip -p "$release_asset" "odysafe-url/$file" > "$file"
+                    done
+                )
+                image_inventory="$download_dir/images.ids"
+                image_archive="$download_dir/images.tar"
+            fi
+            break
+        fi
+    done
+fi
+if [ -n "$image_archive" ]; then
+    [ -f "$image_archive" ] && [ -f "$image_archive.sha256" ] || {
+        printf '%s\n' 'The image archive and its adjacent .sha256 checksum are required.' >&2; exit 1;
+    }
+    (cd -- "$(dirname -- "$image_archive")" && sha256sum -c -- "$(basename -- "$image_archive").sha256")
+    docker image load --input "$image_archive"
+fi
+for image in $required_images; do
+    if ! image_available "$image"; then
+        printf '%s\n' "Required local image is missing or differs from the offline bundle: $image" \
+          'Use the complete ODYSAFE offline ZIP (images.tar and images.tar.sha256 beside start.dh).' \
+          'To try a fresh online build, run sh start-latest.dh.' >&2
+        exit 1
+    fi
+done
+cleanup_imported_archive() {
+    archive_to_remove=$image_archive
+    if [ -z "$archive_to_remove" ] && [ -f ../images.ids ] && [ -f ../images.tar ]; then
+        archive_to_remove="$(pwd)/../images.tar"
+    fi
+    if [ "$remove_archive" -eq 1 ] && [ -n "$archive_to_remove" ]; then
+        rm -f -- "$archive_to_remove" "$archive_to_remove.sha256"
+        printf '%s\n' 'Imported archive removed. Installed Docker images and user data are preserved.'
+    fi
+}
+if [ "$prepare_only" -eq 1 ]; then
+    cleanup_imported_archive
+    printf '%s\n' 'Images are ready. No services were started. You can now restore a backup.'
+    exit 0
+fi
+compose up -d --no-build --pull never --wait --wait-timeout 240
+cleanup_imported_archive
+printf '%s\n' "ODYSAFE is ready: https://$(compose port web-gateway 8080)"
+printf '%s\n' 'Data and settings are stored in Docker volumes on this computer.'
+printf '%s\n' "Local configuration: $local_config_file"
+printf '%s\n' 'The complete application is started. Use the web interface to choose your capture mode.'

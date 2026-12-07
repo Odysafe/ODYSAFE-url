@@ -1,0 +1,48 @@
+#!/bin/sh
+set -eu
+
+prepare_only=0
+release_build=0
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --build) ;;
+        --release-build-only) release_build=1; prepare_only=1;;
+        --build-only|--prepare-only) prepare_only=1;;
+        --help|-h)
+            printf '%s\n' 'Usage: sh start-latest.dh [--build-only | --release-build-only]' \
+              'Resolve current releases and rebuild the source images with Internet access.' \
+              '--build-only          Build latest images without starting services.' \
+              '--release-build-only Build under the offline release tags for maintainer validation and packaging.'
+            exit 0;;
+        *) printf 'Unknown option: %s. Run sh start-latest.dh --help.\n' "$1" >&2; exit 2;;
+    esac
+    shift
+done
+
+cd -- "$(dirname -- "$0")/application"
+. ./common.sh
+require_docker
+require_supported_host
+initialize_local_configuration
+
+# Routine updates keep the offline release tags available for rollback.
+if [ "$release_build" -eq 0 ]; then
+    export ODYSAFE_IMAGE_APP=odysafe-source-app:latest
+    export ODYSAFE_IMAGE_INTERACTIVE=odysafe-source-interactive:latest
+    export ODYSAFE_IMAGE_GATEWAY=odysafe-source-gateway:latest
+    export ODYSAFE_IMAGE_FIXTURE=odysafe-source-fixture:latest
+    export ODYSAFE_IMAGE_PROXY=odysafe-source-proxy:latest
+else
+    select_release_images
+fi
+
+build_current_images
+
+if [ "$prepare_only" -eq 1 ]; then
+    printf '%s\n' 'Images are ready. No services were started.'
+    exit 0
+fi
+
+compose up -d --no-build --pull never --wait --wait-timeout 240
+printf '%s\n' "ODYSAFE is ready: https://$(compose port web-gateway 8080)"
+printf '%s\n' "Local configuration: $local_config_file"
