@@ -137,7 +137,215 @@ The interface is available in **English** and **French**.
 | Try the latest compatible versions | [Clone the repository and run `sh start-latest.dh`](#install-source) | A new build using versions resolved from upstream on that run. |
 | Install on a computer with no Internet | [Download and transfer the release ZIP](#install-offline) | The same fixed release images, already included in the ZIP. |
 
-Prepare the host with the prerequisites below. Public captures and external DNS checks require Internet access.
+For a fresh host, use the [all-in-one installation blocks](#all-in-one-installation--choose-your-linux-distribution) below. For an existing Docker host, use the detailed installation methods. Public captures and external DNS checks require Internet access.
+
+### All-in-one installation · choose your Linux distribution
+
+For a fresh, Internet-connected **amd64 Linux VM with AppArmor enabled**, select your distribution below and copy **one complete block** into its terminal as your regular user (with `sudo` access). No separate Git clone or Docker preparation is needed.
+
+If you are unsure which distribution you use, run `cat /etc/os-release` and `uname -m` first.
+
+| Distribution | Validated release (recommended) | Latest compatible dependencies |
+| --- | --- | --- |
+| Ubuntu 22.04 / 24.04 / 26.04 / 26.10 | [Stable](#ubuntu-stable) | [Latest](#ubuntu-latest) |
+| Debian 13 (Trixie) | [Stable](#debian13-stable) | [Latest](#debian13-latest) |
+| Debian 12 (Bookworm) | [Stable](#debian12-stable) | [Latest](#debian12-latest) |
+| No Internet on target | [Offline installation](#install-offline) | Not available |
+
+- **Stable** downloads the fixed v1.0.0 release if needed. **Latest** rebuilds the images using currently resolved dependencies and requires Buildx.
+- Use a dedicated VM; allow at least 20 GiB of free disk space before building as a practical starting recommendation, not a measured minimum. Check with `df -h .`.
+- These commands assume that `~/ODYSAFE-url` does not already exist. For an existing installation, use the update commands below instead. A new clone alone does not reset existing Docker volumes or installation settings.
+- Do not switch Docker package sources on a host running other workloads without planning the migration. Docker group membership grants root-equivalent access.
+- Ubuntu 26.04.1 was tested through a clean latest build and startup on 12 December 2026. Other distributions retain the validation status in the [host preparation section](#host-preparation-before-git-clone-or-package-extraction). On a Debian 13 host, cloning and image downloads worked but the build failed at DNS resolution inside Docker; a complete Debian 13 deployment is not yet demonstrated.
+
+The blocks use `sg docker` to apply the Docker group for the installation command immediately. Your existing terminal may still require `newgrp docker` or a logout/login afterwards.
+
+#### Ubuntu 22.04 / 24.04 / 26.04 / 26.10
+
+Uses Ubuntu packages and enables `universe`. If your available packages do not meet the minimum versions, consult the official Docker installation instructions for Ubuntu in the host preparation section.
+
+<a id="ubuntu-stable"></a>
+
+<details>
+<summary><b>Stable · install and start</b></summary>
+
+```bash
+sudo apt update &&
+sudo apt install -y software-properties-common &&
+sudo add-apt-repository -y universe &&
+sudo apt update &&
+sudo apt install -y ca-certificates curl git unzip apparmor-utils docker.io docker-compose-v2 &&
+sudo systemctl enable --now docker &&
+sudo usermod -aG docker "$USER" &&
+(command -v sg >/dev/null || sudo apt install -y util-linux-extra) &&
+sg docker -c 'docker version && docker compose version && dpkg --compare-versions "$(docker version --format "{{.Server.Version}}")" ge 25 && dpkg --compare-versions "$(docker compose version --short | sed "s/^v//")" ge 2.20.2 && (docker info --format "{{json .SecurityOptions}}" | grep -qi apparmor)' &&
+cd "$HOME" &&
+git clone https://github.com/Odysafe/ODYSAFE-url.git &&
+cd ODYSAFE-url &&
+sg docker -c 'ODYSAFE_INSTALL_TOKEN=compat-check docker compose -f application/compose.json config --quiet && sh start.dh'
+```
+
+</details>
+
+<a id="ubuntu-latest"></a>
+
+<details>
+<summary><b>Latest · build and start</b></summary>
+
+```bash
+sudo apt update &&
+sudo apt install -y software-properties-common &&
+sudo add-apt-repository -y universe &&
+sudo apt update &&
+sudo apt install -y ca-certificates curl git unzip apparmor-utils docker.io docker-compose-v2 docker-buildx &&
+sudo systemctl enable --now docker &&
+sudo usermod -aG docker "$USER" &&
+(command -v sg >/dev/null || sudo apt install -y util-linux-extra) &&
+sg docker -c 'docker version && docker compose version && dpkg --compare-versions "$(docker version --format "{{.Server.Version}}")" ge 25 && dpkg --compare-versions "$(docker compose version --short | sed "s/^v//")" ge 2.20.2 && (docker info --format "{{json .SecurityOptions}}" | grep -qi apparmor) && docker buildx version && docker run --rm debian:trixie-slim apt-get update' &&
+cd "$HOME" &&
+git clone https://github.com/Odysafe/ODYSAFE-url.git &&
+cd ODYSAFE-url &&
+sg docker -c 'ODYSAFE_INSTALL_TOKEN=compat-check docker compose -f application/compose.json config --quiet && sh start-latest.dh'
+```
+
+</details>
+
+#### Debian 13 (Trixie)
+
+Uses Debian packages. Debian does not use Ubuntu’s `universe` repository or `docker-compose-v2` package name.
+
+<a id="debian13-stable"></a>
+
+<details>
+<summary><b>Stable · install and start</b></summary>
+
+```bash
+sudo apt update &&
+sudo apt install -y ca-certificates curl git unzip apparmor-utils docker.io docker-compose &&
+sudo systemctl enable --now docker &&
+sudo usermod -aG docker "$USER" &&
+sg docker -c 'docker version && docker compose version && dpkg --compare-versions "$(docker version --format "{{.Server.Version}}")" ge 25 && dpkg --compare-versions "$(docker compose version --short | sed "s/^v//")" ge 2.20.2 && (docker info --format "{{json .SecurityOptions}}" | grep -qi apparmor)' &&
+cd "$HOME" &&
+git clone https://github.com/Odysafe/ODYSAFE-url.git &&
+cd ODYSAFE-url &&
+sg docker -c 'ODYSAFE_INSTALL_TOKEN=compat-check docker compose -f application/compose.json config --quiet && sh start.dh'
+```
+
+</details>
+
+<a id="debian13-latest"></a>
+
+<details>
+<summary><b>Latest · build and start</b></summary>
+
+```bash
+sudo apt update &&
+sudo apt install -y ca-certificates curl git unzip apparmor-utils docker.io docker-compose docker-buildx &&
+sudo systemctl enable --now docker &&
+sudo usermod -aG docker "$USER" &&
+sg docker -c 'docker version && docker compose version && dpkg --compare-versions "$(docker version --format "{{.Server.Version}}")" ge 25 && dpkg --compare-versions "$(docker compose version --short | sed "s/^v//")" ge 2.20.2 && (docker info --format "{{json .SecurityOptions}}" | grep -qi apparmor) && docker buildx version && docker run --rm debian:trixie-slim apt-get update' &&
+cd "$HOME" &&
+git clone https://github.com/Odysafe/ODYSAFE-url.git &&
+cd ODYSAFE-url &&
+sg docker -c 'ODYSAFE_INSTALL_TOKEN=compat-check docker compose -f application/compose.json config --quiet && sh start-latest.dh'
+```
+
+</details>
+
+#### Debian 12 (Bookworm)
+
+Uses the [official Docker APT repository](https://docs.docker.com/engine/install/debian/#install-using-the-repository), because the standard Bookworm Docker package is below the required minimum. These blocks are for a fresh host without conflicting Docker packages or a duplicate Docker repository entry. If conflicts exist, stop and follow Docker’s migration instructions; the commands do not automatically remove conflicting packages.
+
+<a id="debian12-stable"></a>
+
+<details>
+<summary><b>Stable · install and start</b></summary>
+
+```bash
+sudo apt update &&
+sudo apt install -y ca-certificates curl git unzip apparmor-utils &&
+sudo install -m 0755 -d /etc/apt/keyrings &&
+sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc &&
+sudo chmod a+r /etc/apt/keyrings/docker.asc &&
+printf '%s\n' 'Types: deb' 'URIs: https://download.docker.com/linux/debian' 'Suites: bookworm' 'Components: stable' 'Architectures: amd64' 'Signed-By: /etc/apt/keyrings/docker.asc' | sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null &&
+sudo apt update &&
+sudo apt install -y --no-remove docker-ce docker-ce-cli containerd.io docker-compose-plugin &&
+sudo systemctl enable --now docker &&
+sudo usermod -aG docker "$USER" &&
+sg docker -c 'docker version && docker compose version && dpkg --compare-versions "$(docker version --format "{{.Server.Version}}")" ge 25 && dpkg --compare-versions "$(docker compose version --short | sed "s/^v//")" ge 2.20.2 && (docker info --format "{{json .SecurityOptions}}" | grep -qi apparmor)' &&
+cd "$HOME" &&
+git clone https://github.com/Odysafe/ODYSAFE-url.git &&
+cd ODYSAFE-url &&
+sg docker -c 'ODYSAFE_INSTALL_TOKEN=compat-check docker compose -f application/compose.json config --quiet && sh start.dh'
+```
+
+</details>
+
+<a id="debian12-latest"></a>
+
+<details>
+<summary><b>Latest · build and start</b></summary>
+
+```bash
+sudo apt update &&
+sudo apt install -y ca-certificates curl git unzip apparmor-utils &&
+sudo install -m 0755 -d /etc/apt/keyrings &&
+sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc &&
+sudo chmod a+r /etc/apt/keyrings/docker.asc &&
+printf '%s\n' 'Types: deb' 'URIs: https://download.docker.com/linux/debian' 'Suites: bookworm' 'Components: stable' 'Architectures: amd64' 'Signed-By: /etc/apt/keyrings/docker.asc' | sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null &&
+sudo apt update &&
+sudo apt install -y --no-remove docker-ce docker-ce-cli containerd.io docker-compose-plugin docker-buildx-plugin &&
+sudo systemctl enable --now docker &&
+sudo usermod -aG docker "$USER" &&
+sg docker -c 'docker version && docker compose version && dpkg --compare-versions "$(docker version --format "{{.Server.Version}}")" ge 25 && dpkg --compare-versions "$(docker compose version --short | sed "s/^v//")" ge 2.20.2 && (docker info --format "{{json .SecurityOptions}}" | grep -qi apparmor) && docker buildx version && docker run --rm debian:trixie-slim apt-get update' &&
+cd "$HOME" &&
+git clone https://github.com/Odysafe/ODYSAFE-url.git &&
+cd ODYSAFE-url &&
+sg docker -c 'ODYSAFE_INSTALL_TOKEN=compat-check docker compose -f application/compose.json config --quiet && sh start-latest.dh'
+```
+
+</details>
+
+#### After installation · all distributions
+
+When the installer prints `ODYSAFE is ready`, open **https://localhost:8443**. The first visit may display a self-signed certificate warning. For a remote VM, use the [SSH tunnel procedure](#deployment--vm--remote-access).
+
+Apply your new group membership to the current terminal (or log out and back in):
+
+```bash
+newgrp docker
+```
+
+Then run:
+
+```bash
+cd "$HOME/ODYSAFE-url" &&
+docker ps -a &&
+sh tools/status.sh &&
+df -h / &&
+curl -k -sS -o /dev/null -w 'HTTP %{http_code}\n' https://localhost:8443/
+```
+
+The HTTP check uses GET; `curl -I` sends HEAD and may return 405 even when the interface works. `-k` is used only for this local self-signed TLS diagnostic.
+
+For a latest build, the all-in-one block also checks APT connectivity inside a disposable Docker container before starting the build. If the check or build reports `Temporary failure resolving 'deb.debian.org'`, inspect host and Docker DNS before retrying. Do not disable AppArmor or the firewall as a workaround. Do not restart Docker on a shared host without accounting for other services.
+
+```bash
+getent hosts deb.debian.org
+sg docker -c 'docker run --rm debian:trixie-slim getent hosts deb.debian.org'
+sg docker -c 'docker run --rm debian:trixie-slim apt-get update'
+```
+
+If the failure has been resolved, retry from the existing checkout:
+
+```bash
+cd "$HOME/ODYSAFE-url" &&
+sg docker -c 'sh start-latest.dh'
+```
+
+The detailed installation methods below remain available for existing Docker hosts, offline deployment and troubleshooting.
+
+---
 
 ### Host preparation (before `git clone` or package extraction)
 
