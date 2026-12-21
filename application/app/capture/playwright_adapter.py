@@ -87,10 +87,10 @@ async def capture(
         from playwrightcapture import Capture
 
         class CaptureWithStorageDeadline(Capture):
-            async def _safe_get_storage_state(self, page: Any) -> dict[str, Any]:
+            async def _safe_get_storage_state(self, page: Any, *args: Any, **kwargs: Any) -> dict[str, Any]:
                 try:
                     async with asyncio.timeout(STORAGE_STATE_TIMEOUT):
-                        return await super()._safe_get_storage_state(page)
+                        return await super()._safe_get_storage_state(page, *args, **kwargs)
                 except TimeoutError:
                     self.errors.append("Unable to get the storage (timeout).")
                     return {}

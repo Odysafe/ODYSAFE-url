@@ -25,6 +25,11 @@ elif args[:2]==['image','inspect']:
  if not state.exists():sys.exit(1)
  print('sha256:'+'1'*64)
 elif args[:2]==['image','load']:state.touch()
+elif args[:2]==['network','create']:pass
+elif args[:2]==['network','rm']:pass
+elif args[:2]==['container','stop']:pass
+elif args[:2]==['image','tag']:pass
+elif args[0]=='run':pass
 elif args[0]=='buildx':print('Buildx available for explicit/source builds')
 elif args[0]=='compose':
  if 'version' in args:print('Docker Compose version v5')
@@ -45,7 +50,8 @@ class OfflineInstaller(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root=Path(self.temporary.name)
         self.release=self.root/'release'
-        (self.release/'application').mkdir(parents=True)
+        (self.release/'application/docker/fixture').mkdir(parents=True)
+        shutil.copyfile(ROOT/'application/docker/fixture/validate-capture.py', self.release/'application/docker/fixture/validate-capture.py')
         for name in ('start.dh','start-latest.dh','application/common.sh','application/compose.json','application/release-images.env'):
             shutil.copyfile(ROOT/name,self.release/name)
         (self.root/'bin').mkdir()

@@ -35,7 +35,9 @@ require_docker
 require_supported_host
 initialize_local_configuration
 select_release_images
-required_images=$(compose config --images | sort -u)
+required_images=$(compose config --images)
+[ -n "$required_images" ] || { printf '%s\n' 'Docker Compose returned no release images.' >&2; exit 1; }
+required_images=$(printf '%s\n' "$required_images" | sort -u)
 if [ -z "$image_archive" ]; then
     for image in $required_images; do
         if ! image_available "$image"; then

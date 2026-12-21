@@ -252,7 +252,7 @@ class BrowserCapture(unittest.TestCase):
         from app.capture import capture
         from app.config import load_profiles, select_profile
         from app.reporting import build_report
-        async def stalled_storage(engine, page):
+        async def stalled_storage(engine, page, *args, **kwargs):
             engine.errors.extend(['Unable to get the OPFS', 'Unable to get the IndexedDB'])
             await asyncio.Event().wait()
 

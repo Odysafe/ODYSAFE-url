@@ -20,42 +20,27 @@ COPY THIRD_PARTY_NOTICES.md ./
 COPY repo/har2tree/LICENSE /usr/share/licenses/odysafe-url/har2tree-LICENSE
 # Dependency layers depend only on manifests and vendored libraries, so a web
 # fix does not reinstall Chromium, Xpra or the Python dependency tree.
-RUN if [ "$ODYSAFE_LATEST" = 1 ]; then \
-      python -m pip install --upgrade pip; \
-    else \
-      python -m pip install --upgrade 'pip==25.2'; \
-    fi
+RUN python -m pip install --upgrade 'pip==25.2'
 RUN python - <<'PYDEPS'
-import json
 import os
-import re
 import shutil
 import subprocess
 import sys
 import sysconfig
 import tomllib
 from pathlib import Path
-project_file = Path("pyproject.toml")
-manifest = project_file.read_text()
-requirements = tomllib.loads(manifest)["project"]["dependencies"]
+requirements = tomllib.loads(Path("pyproject.toml").read_text())["project"]["dependencies"]
+constraints = Path("constraints-app.txt")
 if os.environ["ODYSAFE_LATEST"] == "1":
-    # Keep package names and extras, and resolve the versions jointly from PyPI.
-    latest_requirements = []
-    for requirement in requirements:
-        specifier, separator, marker = requirement.partition(";")
-        name = re.split(r"\s*[<>=!~@]", specifier, maxsplit=1)[0].strip()
-        relaxed_requirement = name + separator + marker
-        latest_requirements.append(relaxed_requirement)
-        manifest = manifest.replace(json.dumps(requirement), json.dumps(relaxed_requirement))
-    if tomllib.loads(manifest)["project"]["dependencies"] != latest_requirements:
-        raise ValueError("Could not relax the project dependencies for the latest build")
-    project_file.write_text(manifest)
-    requirements = latest_requirements
-    options = ["--upgrade", "--upgrade-strategy", "eager"]
-else:
-    options = ["--constraint", "constraints-app.txt"]
-subprocess.check_call([sys.executable, "-m", "pip", "install", *options, *requirements])
-# FastAPI ships agent instructions in its wheel. They are unused at runtime.
+    # Only independently maintained data packages may float.
+    refreshable = {"certifi", "tzdata"}
+    constraints = Path("/tmp/constraints-app-update.txt")
+    constraints.write_text("".join(
+        line for line in Path("constraints-app.txt").read_text().splitlines(keepends=True)
+        if line.partition("==")[0].lower() not in refreshable
+    ))
+subprocess.check_call([sys.executable, "-m", "pip", "install", "--constraint", str(constraints), *requirements])
+subprocess.check_call([sys.executable, "-m", "pip", "check"])
 agent_docs = Path(sysconfig.get_path("purelib")) / "fastapi" / ".agents"
 if agent_docs.is_dir():
     shutil.rmtree(agent_docs)
@@ -71,12 +56,10 @@ USER root
 COPY repo/PlaywrightCapture/ repo/PlaywrightCapture/
 COPY repo/PlaywrightCapture/LICENSE /usr/share/licenses/odysafe-url/PlaywrightCapture-LICENSE
 RUN if [ "$ODYSAFE_LATEST" = 1 ]; then \
-      python -m pip install --upgrade --upgrade-strategy eager PlaywrightCapture playwright \
-      && python -m pip check \
-      && python -c 'from lookyloo_models import CaptureSettings, ViewportSettings; from playwrightcapture import Capture'; \
-    else \
-      python -m pip install --constraint constraints-capture.txt 'PlaywrightCapture @ file:repo/PlaywrightCapture'; \
-    fi \
+      sed '/^certifi==/d; /^tzdata==/d' constraints-capture.txt > /tmp/constraints-capture-update.txt; \
+    else cp constraints-capture.txt /tmp/constraints-capture-update.txt; fi \
+ && python -m pip install --constraint /tmp/constraints-capture-update.txt 'PlaywrightCapture @ file:repo/PlaywrightCapture' \
+ && python -m pip check \
  && python -m playwright install --with-deps --no-shell chromium \
  && rm -rf /var/lib/apt/lists/* /root/.cache /opt/odysafe/repo/PlaywrightCapture
 USER odysafe
@@ -103,31 +86,6 @@ COPY app/ app/
 COPY config/ config/
 COPY rules/ rules/
 USER root
-RUN python - <<'HTMX'
-import base64
-import hashlib
-import io
-import json
-import os
-import tarfile
-from pathlib import Path
-from urllib.request import urlopen
-
-if os.environ["ODYSAFE_LATEST"] == "1":
-    with urlopen("https://registry.npmjs.org/htmx.org/latest", timeout=30) as response:
-        package = json.load(response)
-    with urlopen(package["dist"]["tarball"], timeout=30) as response:
-        archive = response.read()
-    algorithm, expected = package["dist"]["integrity"].split("-", 1)
-    actual = base64.b64encode(hashlib.new(algorithm, archive).digest()).decode()
-    if actual != expected:
-        raise ValueError("HTMX archive integrity verification failed")
-    static = Path("app/web/static")
-    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as bundle:
-        (static / "htmx.min.js").write_bytes(bundle.extractfile("package/dist/htmx.min.js").read())
-        (static / "HTMX-LICENSE.txt").write_bytes(bundle.extractfile("package/LICENSE").read())
-    print(f"Installed HTMX {package['version']}")
-HTMX
 RUN python -m pip install --no-deps . \
  && if [ "$ODYSAFE_LATEST" = 1 ]; then \
       python -m pip check \

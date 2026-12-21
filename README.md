@@ -134,7 +134,7 @@ The interface is available in **English** and **French**.
 | What you want | Start here | What gets installed |
 | --- | --- | --- |
 | A normal installation with the versions we tested | [Clone the repository and run `sh start.dh`](#install-stable) | The fixed release images. The first run downloads the release ZIP if the images are missing. |
-| Try the latest compatible versions | [Clone the repository and run `sh start-latest.dh`](#install-source) | A new build using versions resolved from upstream on that run. |
+| Refresh approved dependencies | [Clone the repository and run `sh start-latest.dh`](#install-source) | A new build with approved updates and a capture validation. |
 | Install on a computer with no Internet | [Download and transfer the release ZIP](#install-offline) | The same fixed release images, already included in the ZIP. |
 
 For a fresh host, use the [all-in-one installation blocks](#all-in-one-installation--choose-your-linux-distribution) below. For an existing Docker host, use the detailed installation methods. Public captures and external DNS checks require Internet access.
@@ -145,14 +145,14 @@ For a fresh, Internet-connected **amd64 Linux VM with AppArmor enabled**, select
 
 If you are unsure which distribution you use, run `cat /etc/os-release` and `uname -m` first.
 
-| Distribution | Validated release (recommended) | Latest compatible dependencies |
+| Distribution | Validated release (recommended) | Approved dependency updates |
 | --- | --- | --- |
 | Ubuntu 22.04 / 24.04 / 26.04 / 26.10 | [Stable](#ubuntu-stable) | [Latest](#ubuntu-latest) |
 | Debian 13 (Trixie) | [Stable](#debian13-stable) | [Latest](#debian13-latest) |
 | Debian 12 (Bookworm) | [Stable](#debian12-stable) | [Latest](#debian12-latest) |
 | No Internet on target | [Offline installation](#install-offline) | Not available |
 
-- **Stable** downloads the fixed v1.0.0 release if needed. **Latest** rebuilds the images using currently resolved dependencies and requires Buildx.
+- **Stable** downloads the fixed v1.0.0 release if needed. **Latest** rebuilds the images with approved updates and validates a capture and requires Buildx.
 - Use a dedicated VM; allow at least 20 GiB of free disk space before building as a practical starting recommendation, not a measured minimum. Check with `df -h .`.
 - These commands assume that `~/ODYSAFE-url` does not already exist. For an existing installation, use the update commands below instead. A new clone alone does not reset existing Docker volumes or installation settings.
 - Do not switch Docker package sources on a host running other workloads without planning the migration. Docker group membership grants root-equivalent access.
@@ -491,7 +491,7 @@ cd ODYSAFE-url
 sh start-latest.dh
 ```
 
-Every run requires Internet access and Docker Buildx. The script pulls fresh base images and bypasses the build cache. Python follows the current stable Docker image on Debian Trixie. Python packages resolve together from PyPI, Chromium follows the browser revision supported by Playwright, HTMX follows the stable npm release, and Squid and Xpra follow their configured APT channels. Future releases can be selected automatically as soon as the configured sources offer them and their dependencies resolve. [Playwright browser versions](https://playwright.dev/python/docs/browsers) · [Docker Compose build](https://docs.docker.com/reference/cli/docker/compose/build/)
+Every run requires Internet access and Docker Buildx. The script refreshes Python 3.13 base images and APT packages. Python dependencies retain their validated constraints, except certificate and timezone data (certifi and tzdata). PlaywrightCapture and har2tree use the bundled source. Playwright and its matching Chromium revision remain pinned, and HTMX uses the bundled asset. To update the browser or other pinned packages, update the validated constraints and run the capture tests. Before replacing image tags, the script runs a real headless capture against an isolated local fixture and checks the mandatory artifacts and HAR. Previous image tags are retained as `:previous`.
 
 Run `git pull --ff-only` first if you also want to update the ODYSAFE source. Use `sh start-latest.dh --build-only` to build without starting services.
 
@@ -808,7 +808,7 @@ This file is persistent configuration, not a disposable cache. `stop` keeps it, 
 | Start or prepare images with the network disabled for installation | `sh start.dh --offline` |
 | Remove the imported archive after successful first start | `sh start.dh --offline --remove-image-archive` |
 | Import images without starting services | `sh start.dh --prepare-only` |
-| Fetch current dependencies, build and start (Internet + Buildx) | `sh start-latest.dh` |
+| Refresh approved dependencies, build and start (Internet + Buildx) | `sh start-latest.dh` |
 | Build the latest images without starting | `sh start-latest.dh --build-only` |
 | Stop services | `sh stop` |
 | Show status | `sh tools/status.sh` |

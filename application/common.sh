@@ -36,11 +36,24 @@ initialize_local_configuration() {
     set_config_path
     if [ -L "$local_config_file" ]; then printf '%s\n' 'The local configuration must not be a symbolic link.' >&2; return 1; fi
     if [ ! -f "$local_config_file" ]; then
+        web_port=${ODYSAFE_WEB_PORT:-8443}
+        xpra_port=${ODYSAFE_XPRA_PORT:-14500}
+        internet_port=${ODYSAFE_XPRA_INTERNET_PORT:-14501}
+        for port in "$web_port" "$xpra_port" "$internet_port"; do
+            case "$port" in
+                0*|*[!0-9]*|??????*) printf '%s\n' "Invalid installation port: $port" >&2; return 1;;
+            esac
+            [ "$port" -le 65535 ] || { printf '%s\n' "Invalid installation port: $port" >&2; return 1; }
+        done
+        if [ "$web_port" = "$xpra_port" ] || [ "$web_port" = "$internet_port" ] || [ "$xpra_port" = "$internet_port" ]; then
+            printf '%s\n' 'Choose three distinct installation ports.' >&2
+            return 1
+        fi
         umask 077
         mkdir -p -- "$(dirname -- "$local_config_file")"
         token=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
         [ "${#token}" -eq 64 ] || { printf '%s\n' 'Could not initialize the local secret.' >&2; return 1; }
-        (set -C; printf 'ODYSAFE_INSTALL_TOKEN=%s\nODYSAFE_WEB_PORT=8443\nODYSAFE_XPRA_PORT=14500\nODYSAFE_XPRA_INTERNET_PORT=14501\n' "$token" > "$local_config_file")
+        (set -C; printf 'ODYSAFE_INSTALL_TOKEN=%s\nODYSAFE_WEB_PORT=%s\nODYSAFE_XPRA_PORT=%s\nODYSAFE_XPRA_INTERNET_PORT=%s\n' "$token" "$web_port" "$xpra_port" "$internet_port" > "$local_config_file")
         unset token
         printf '%s\n' "Local configuration created: $local_config_file"
     fi
@@ -64,10 +77,10 @@ build_current_images() {
         printf '%s\n' 'Docker Buildx is required for source builds.' >&2
         return 1
     }
-    printf '%s\n' 'Refreshing base images and resolving current dependencies.'
+    printf '%s\n' 'Refreshing Python 3.13 base images and approved dependencies.'
     # These five services build the images shared by all Compose services.
     compose build --pull --no-cache \
-        --build-arg PYTHON_IMAGE=python:slim-trixie \
+        --build-arg PYTHON_IMAGE=python:3.13-slim-trixie \
         --build-arg ODYSAFE_LATEST=1 \
         app capture-controller certificate-init fixture-server internet-proxy
 }

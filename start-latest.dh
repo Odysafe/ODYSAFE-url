@@ -10,7 +10,7 @@ while [ "$#" -gt 0 ]; do
         --build-only|--prepare-only) prepare_only=1;;
         --help|-h)
             printf '%s\n' 'Usage: sh start-latest.dh [--build-only | --release-build-only]' \
-              'Resolve current releases and rebuild the source images with Internet access.' \
+              'Refresh approved dependencies and validate the rebuilt source images.' \
               '--build-only          Build latest images without starting services.' \
               '--release-build-only Build under the offline release tags for maintainer validation and packaging.'
             exit 0;;
@@ -36,7 +36,46 @@ else
     select_release_images
 fi
 
+# Stage images under private tags until the browser validation succeeds.
+target_app=$ODYSAFE_IMAGE_APP
+target_interactive=$ODYSAFE_IMAGE_INTERACTIVE
+target_gateway=$ODYSAFE_IMAGE_GATEWAY
+target_fixture=$ODYSAFE_IMAGE_FIXTURE
+target_proxy=$ODYSAFE_IMAGE_PROXY
+candidate="odysafe-candidate-$$"
+export ODYSAFE_IMAGE_APP="$candidate-app:latest"
+export ODYSAFE_IMAGE_INTERACTIVE="$candidate-interactive:latest"
+export ODYSAFE_IMAGE_GATEWAY="$candidate-gateway:latest"
+export ODYSAFE_IMAGE_FIXTURE="$candidate-fixture:latest"
+export ODYSAFE_IMAGE_PROXY="$candidate-proxy:latest"
+cleanup_candidate() {
+    docker container stop "$candidate-fixture" >/dev/null 2>&1 || :
+    docker network rm "$candidate" >/dev/null 2>&1 || :
+}
+trap cleanup_candidate EXIT
+trap 'exit 1' HUP INT TERM
 build_current_images
+docker network create --internal "$candidate" >/dev/null
+docker run --rm -d --name "$candidate-fixture" --network "$candidate" \
+    --network-alias fixture-server "$ODYSAFE_IMAGE_FIXTURE" >/dev/null
+docker run --rm -i --network "$candidate" --entrypoint python \
+    "$ODYSAFE_IMAGE_INTERACTIVE" - < docker/fixture/validate-capture.py
+for component in app interactive gateway fixture proxy; do
+    case "$component" in
+        app) target=$target_app;;
+        interactive) target=$target_interactive;;
+        gateway) target=$target_gateway;;
+        fixture) target=$target_fixture;;
+        proxy) target=$target_proxy;;
+    esac
+    if docker image inspect "$target" >/dev/null 2>&1; then
+        docker image tag "$target" "${target%:*}:previous"
+    fi
+    docker image tag "$candidate-$component:latest" "$target"
+done
+export ODYSAFE_IMAGE_APP="$target_app" ODYSAFE_IMAGE_INTERACTIVE="$target_interactive"
+export ODYSAFE_IMAGE_GATEWAY="$target_gateway" ODYSAFE_IMAGE_FIXTURE="$target_fixture"
+export ODYSAFE_IMAGE_PROXY="$target_proxy"
 
 if [ "$prepare_only" -eq 1 ]; then
     printf '%s\n' 'Images are ready. No services were started.'
